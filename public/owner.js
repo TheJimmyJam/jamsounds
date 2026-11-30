@@ -38,7 +38,7 @@
         <div class="jl-dialog-head"><img src="/assets/jam-life/apps/jamsounds.png" alt="" width="32" height="32"><h2 id="owner-title">Sign in</h2></div>
         <div class="jl-dialog-body">
           <button type="button" class="jl-btn" id="owner-send">Email me a code</button>
-          <label class="jl-field"><span>Code</span><input id="owner-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></label>
+          <label class="jl-field"><span>Code</span><jam-orbit-vault><input id="owner-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></jam-orbit-vault></label>
           <p id="owner-msg" role="status"></p>
         </div>
         <div class="jl-actions">
@@ -57,10 +57,18 @@
       const { ok, data } = await auth({ action: 'request' });
       msg.textContent = ok ? 'Sent.' : (data.error || 'Could not send.');
     });
+    let verifying = false;
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/\D/g, '').slice(0, 6);
+      if (input.value.length === 6 && !verifying) dlg.querySelector('form').requestSubmit();
+    });
     dlg.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (verifying) return;
+      verifying = true;
       const { ok, data } = await auth({ action: 'code', code: input.value });
-      if (ok) { input.value = ''; dlg.close(); }
+      verifying = false;
+      if (ok) { dlg.close(); await globalThis.JamOrbit?.unlock(input.value); input.value = ''; }
       else msg.textContent = data.error || 'That did not work.';
     });
   }
