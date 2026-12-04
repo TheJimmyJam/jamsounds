@@ -38,6 +38,7 @@
         <div class="jl-dialog-head"><img src="/assets/jam-life/apps/jamsounds.png" alt="" width="32" height="32"><h2 id="owner-title">Sign in</h2></div>
         <div class="jl-dialog-body">
           <button type="button" class="jl-btn" id="owner-send">Email me a code</button>
+          <button type="button" class="jl-btn" id="owner-text">Text me the code</button>
           <label class="jl-field"><span>Code</span><jam-orbit-vault><input id="owner-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></jam-orbit-vault></label>
           <p id="owner-msg" role="status"></p>
         </div>
@@ -51,12 +52,14 @@
     const msg = dlg.querySelector('#owner-msg');
     const input = dlg.querySelector('#owner-code');
     dlg.querySelector('#owner-close').addEventListener('click', () => dlg.close());
-    dlg.querySelector('#owner-send').addEventListener('click', async () => {
+    async function requestCode(channel) {
       msg.textContent = 'Sending…';
       input.focus();
-      const { ok, data } = await auth({ action: 'request' });
-      msg.textContent = ok ? 'Sent.' : (data.error || 'Could not send.');
-    });
+      const { ok, data } = await auth({ action: 'request', channel });
+      msg.textContent = ok ? 'If you can sign in, a code is on its way.' : (data.error || 'Could not send.');
+    }
+    dlg.querySelector('#owner-send').addEventListener('click', () => requestCode('email'));
+    dlg.querySelector('#owner-text').addEventListener('click', () => requestCode('text'));
     let verifying = false;
     input.addEventListener('input', () => {
       input.value = input.value.replace(/\D/g, '').slice(0, 6);
