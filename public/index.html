@@ -7,6 +7,12 @@
   <script src="/assets/jam-life/theme-init.js" data-app="jamsounds" data-canvas-light="#F1F4F5" data-canvas-dark="#0C1216"></script>
   <script src="/assets/jam-life/switcher.js"></script>
   <title>JamSounds</title>
+  <meta property="og:title" content="JamSounds" />
+  <meta property="og:image" content="https://sounds.cannoncodeconnect.com/share-1200.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="1200" />
+  <meta property="og:image:alt" content="JamSounds" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=2" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=2" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
@@ -50,7 +56,7 @@
           <span id="top-played-count" class="count jl-num">—</span>
         </div>
         <div id="top-played-list" class="top-list">
-          <p class="empty-hint">No plays yet</p>
+          <p class="empty-hint">Loading plays…</p>
         </div>
       </section>
     </aside>
@@ -118,9 +124,9 @@
         <h2 class="jl-eyebrow" id="library-title" tabindex="-1">Tracks</h2>
         <span id="library-count" class="count jl-num">—</span>
       </div>
-      <div id="library-list" class="library-list">
-        <p class="empty-hint">No saved tracks yet</p>
-      </div>
+      <p id="library-status" class="status-line" role="status">Loading tracks…</p>
+      <button type="button" id="library-retry" class="jl-btn list-retry hidden" aria-label="Retry loading tracks">Retry</button>
+      <div id="library-list" class="library-list"></div>
     </section>
 
     <section class="panel personas" aria-labelledby="personas-title">
@@ -128,9 +134,10 @@
         <h2 id="personas-title" tabindex="-1">Personas</h2>
         <span id="personas-count" class="count jl-num">—</span>
       </div>
-      <div id="personas-list" class="library-list">
-        <p class="empty-hint">No personas yet</p>
-      </div>
+      <p id="personas-status" class="status-line" role="status">Loading personas…</p>
+      <button type="button" id="personas-retry" class="jl-btn list-retry hidden" aria-label="Retry loading personas">Retry</button>
+      <p id="persona-selection" class="status-line success" role="status"></p>
+      <div id="personas-list" class="library-list"></div>
       <h3 class="jl-eyebrow register-title">Register a Suno Voice</h3>
       <div class="register-row">
         <div class="field">
@@ -339,6 +346,7 @@
       <p id="generate-status" class="status-line" role="status"></p>
     </section>
   </main>
+  <footer class="build-stamp jl-num">v9c42aab</footer>
 
   <!-- Publish to JamPlays -->
   <div id="publish-modal" class="jl-sheet modal hidden">

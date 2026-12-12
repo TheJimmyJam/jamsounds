@@ -170,10 +170,15 @@ const els = {
   downloadLink: document.getElementById('download-link'),
   libraryList: document.getElementById('library-list'),
   libraryCount: document.getElementById('library-count'),
+  libraryStatus: document.getElementById('library-status'),
+  libraryRetry: document.getElementById('library-retry'),
   topPlayedList: document.getElementById('top-played-list'),
   topPlayedCount: document.getElementById('top-played-count'),
   personasList: document.getElementById('personas-list'),
   personasCount: document.getElementById('personas-count'),
+  personasStatus: document.getElementById('personas-status'),
+  personasRetry: document.getElementById('personas-retry'),
+  personaSelection: document.getElementById('persona-selection'),
   personaForm: document.getElementById('persona-form'),
   personaName: document.getElementById('persona-name'),
   personaDescription: document.getElementById('persona-description'),
@@ -340,6 +345,11 @@ let activeVersion = 0;
 let pollingTimer = null;
 let savedTracks = [];
 let savedPersonas = [];
+let personaProfileRevision = 0;
+const profileLists = {
+  tracks: { revision: 0, status: els.libraryStatus, retry: els.libraryRetry, view: 'library' },
+  personas: { revision: 0, status: els.personasStatus, retry: els.personasRetry, view: 'personas' },
+};
 let referenceUploadUrl = null; // public URL of uploaded MP3 reference (if any)
 let autosavedIds = new Set(); // suno_audio_ids already autosaved for the current generation
 let autosaveRunning = false;
@@ -532,9 +542,9 @@ async function logPlay(trackId) {
     if (t) {
       t.play_count = data.play_count;
       t.last_played_at = new Date().toISOString();
+      renderLibrary();
+      renderTopPlayed();
     }
-    renderLibrary();
-    renderTopPlayed();
   } catch (e) {
     console.warn('logPlay failed', e);
   }
@@ -818,8 +828,16 @@ function updateDurationUI() {
 }
 
 function updatePersonaModeNote() {
-  if (!els.personaModeNote) return;
   const id = els.personaSelect.value;
+  const selected = savedPersonas.find(p => p.persona_id === id);
+  const summary = selected ? `Selected for Create: ${selected.name}` : '';
+  if (els.personaSelection.textContent !== summary) els.personaSelection.textContent = summary;
+  els.personasList.querySelectorAll('.persona-pick').forEach(btn => {
+    const pressed = btn.dataset.persona === id;
+    btn.setAttribute('aria-pressed', String(pressed));
+    btn.querySelector('.persona-action').textContent = pressed ? 'Selected' : 'Select';
+  });
+  if (!els.personaModeNote) return;
   if (!id) { els.personaModeNote.textContent = ''; return; }
   const model = personaModelFor(id);
   els.personaModeNote.textContent = model === 'voice_persona'
@@ -1403,17 +1421,99 @@ function updateSaveButtonForActive() {
 
 // ---------- Library ----------
 
-async function refreshLibrary() {
+function refreshLibrary() {
+  return refreshProfileList('tracks');
+}
+
+// Check the fields the row and option renderers need before replacing good data.
+function validListRow(row, tracks) {
+  const text = value => value == null || typeof value === 'string';
+  if (!row?.id || typeof row.id !== 'string') return false;
+  if (!tracks) return !!row.persona_id && typeof row.persona_id === 'string' &&
+    typeof row.name === 'string' && text(row.description);
+  const duet = row.music_brief?.duet;
+  return text(row.title) && text(row.storage_audio_url) && text(row.suno_audio_url) &&
+    text(duet?.role) && (text(duet?.pair_id) || Number.isFinite(duet?.pair_id)) && text(duet?.voice_name);
+}
+
+// Each list can be refreshed on its own. A profile check alone misses A → B → A.
+async function refreshProfileList(key) {
+  const profile = getProfile();
+  const state = profileLists[key];
+  const { status, retry } = state;
+  const revision = ++state.revision;
+  const current = () => state.revision === revision && getProfile() === profile;
+  const tracks = key === 'tracks';
+
+  if (profile !== state.profile) {
+    state.profile = profile;
+    state.loaded = false;
+    retry.classList.add('hidden');
+    if (tracks) {
+      savedTracks = [];
+      els.libraryList.textContent = '';
+      els.tracksPill.textContent = '— saved';
+      els.libraryCount.textContent = '—';
+      els.topPlayedCount.textContent = '—';
+    } else {
+      ++personaProfileRevision;
+      // Do not leave "Saving" on the new profile when a late result is ignored.
+      setStatus(els.voiceRegisterStatus, '');
+      setStatus(els.personaFormStatus, '');
+      savedPersonas = [];
+      els.personasList.textContent = '';
+      els.personasCount.textContent = '—';
+      renderPersonaSelect();
+    }
+  }
+
+  retry.onclick = null;
+  retry.setAttribute('aria-disabled', 'true');
+  if (!state.loaded || document.activeElement === retry) {
+    setStatus(status, state.loaded ? `Refreshing ${key}…` : `Loading ${key}…`);
+  }
+  if (tracks && !state.loaded) els.topPlayedList.innerHTML = '<p class="empty-hint">Loading plays…</p>';
+
   try {
-    const res = await fetch(`${API}/list-tracks?profile=${encodeURIComponent(getProfile())}`);
+    const res = await fetch(`${API}/list-${key}?profile=${encodeURIComponent(profile)}`);
+    if (!current()) return;
+    if (!res.ok) throw new Error('List unavailable');
     const data = await res.json();
-    savedTracks = data.tracks || [];
-    renderLibrary();
-    renderTopPlayed();
-    els.tracksPill.textContent = `${savedTracks.length} saved`;
-    els.libraryCount.textContent = String(savedTracks.length);
-  } catch (e) {
-    console.error('library', e);
+    if (!current()) return;
+    const list = data?.[key];
+    if (data?.error || !Array.isArray(list)) throw new Error('Invalid list');
+    const rows = list.filter(row => validListRow(row, tracks));
+    const skipped = list.length - rows.length;
+    if (skipped && !rows.length) throw new Error('Unreadable list');
+    if (tracks) {
+      savedTracks = rows.map(row => ({
+        ...row, play_count: Number.isSafeInteger(row.play_count) && row.play_count > 0 ? row.play_count : 0,
+      }));
+      renderLibrary();
+      renderTopPlayed();
+      els.tracksPill.textContent = `${savedTracks.length} saved`;
+      els.libraryCount.textContent = String(savedTracks.length);
+    } else {
+      savedPersonas = rows;
+      renderPersonas();
+      renderPersonaSelect();
+    }
+    state.loaded = true;
+    const label = skipped === 1 ? key.slice(0, -1) : key;
+    const summary = skipped ? `Skipped ${skipped} ${label}.` : '';
+    if (status.textContent !== summary) setStatus(status, summary, skipped ? 'error' : '');
+    if (document.activeElement === retry && layoutEl.dataset.view === state.view) {
+      document.getElementById(`${state.view}-title`).focus();
+    }
+    retry.classList.add('hidden');
+    return true;
+  } catch {
+    if (!current()) return;
+    setStatus(status, state.loaded ? `Couldn’t refresh ${key}. Showing the last results.` : `Couldn’t load ${key}.`, 'error');
+    if (tracks && !state.loaded) els.topPlayedList.innerHTML = '<p class="empty-hint">Plays unavailable</p>';
+    retry.removeAttribute('aria-disabled');
+    retry.classList.remove('hidden');
+    retry.onclick = () => { if (current()) refreshProfileList(key); };
   }
 }
 
@@ -1426,7 +1526,7 @@ function renderLibrary() {
   els.libraryList.innerHTML = savedTracks.map(t => {
     const duet = t.music_brief && t.music_brief.duet;
     const duetBadge = duet
-      ? `<span class="duet-badge" title="Duet pair ${escapeAttr(duet.pair_id || '')}">DUET · ${escapeHtml((duet.role || '').toUpperCase())} · ${escapeHtml(duet.voice_name || '')}</span>`
+      ? `<span class="duet-badge" title="Duet pair ${escapeAttr(String(duet.pair_id ?? ''))}">DUET · ${escapeHtml((duet.role || '').toUpperCase())} · ${escapeHtml(duet.voice_name || '')}</span>`
       : '';
     const plays = t.play_count || 0;
     const playBadge = plays > 0
@@ -1440,7 +1540,7 @@ function renderLibrary() {
       : '';
     const meta = [formatDate(t.created_at), t.style || ''].filter(Boolean).join(' · ');
     return `
-    <div class="library-item" data-id="${t.id}"${t.id === activeLibraryTrackId ? ' aria-current="true"' : ''}>
+    <div class="library-item" data-id="${escapeAttr(t.id)}"${t.id === activeLibraryTrackId ? ' aria-current="true"' : ''}>
       <button type="button" class="lib-play" aria-label="Play ${escapeAttr(title)}">▶\uFE0E</button>
       <div class="library-item-info">
         <p class="library-item-title">${escapeHtml(title)} ${duetBadge}</p>
@@ -1450,7 +1550,7 @@ function renderLibrary() {
       ${playBadge}
       <span class="library-item-dur">${t.duration ? formatDuration(t.duration) : ''}</span>
       ${downloadBtn}
-      <button type="button" class="library-item-delete" data-id="${t.id}" aria-label="Delete ${escapeAttr(title)}">×</button>
+      <button type="button" class="library-item-delete" data-id="${escapeAttr(t.id)}" aria-label="Delete ${escapeAttr(title)}">×</button>
     </div>
   `;
   }).join('');
@@ -1531,7 +1631,7 @@ function renderTopPlayed() {
       ? `last ${formatDate(t.last_played_at)}`
       : '';
     return `
-    <button type="button" class="top-item" data-id="${t.id}">
+    <button type="button" class="top-item" data-id="${escapeAttr(t.id)}">
       <span class="top-title">${escapeHtml(t.title || 'Untitled')}</span>
       <span class="top-meta jl-num">${plays} play${plays === 1 ? '' : 's'}${lastPlayed ? ' · ' + lastPlayed : ''}</span>
       <span class="top-played-bar" aria-hidden="true"><span style="width:${pct}%;"></span></span>
@@ -1727,16 +1827,18 @@ function setStatus(el, msg, kind) {
 
 // ---------- Personas ----------
 
-async function refreshPersonas() {
-  try {
-    const res = await fetch(`${API}/list-personas?profile=${encodeURIComponent(getProfile())}`);
-    const data = await res.json();
-    savedPersonas = data.personas || [];
-    renderPersonas();
-    renderPersonaSelect();
-  } catch (e) {
-    console.error('personas', e);
-  }
+function refreshPersonas() {
+  return refreshProfileList('personas');
+}
+
+// Saving on the server and selecting in this browser can succeed independently.
+async function selectSavedPersona(profile, id, previous) {
+  if (getProfile() !== profile || !(await refreshPersonas())) return false;
+  if (getProfile() !== profile || !id || els.personaSelect.value !== previous ||
+      !savedPersonas.some(p => p.persona_id === id)) return false;
+  els.personaSelect.value = id;
+  updatePersonaModeNote();
+  return els.personaSelect.value === id;
 }
 
 function renderPersonaSelect() {
@@ -1749,8 +1851,9 @@ function renderPersonaSelect() {
     if (!sel) continue;
     const current = sel.value;
     sel.innerHTML = optionsHtml;
-    if (isValid(current)) sel.value = current;
+    sel.value = isValid(current) ? current : '';
   }
+  updatePersonaModeNote();
 }
 
 function renderPersonas() {
@@ -1762,10 +1865,13 @@ function renderPersonas() {
   }
   els.personasList.innerHTML = savedPersonas.map(p => `
     <div class="library-item" data-id="${escapeAttr(p.id)}">
-      <div class="library-item-info">
-        <p class="library-item-title">${escapeHtml(p.name)}${p.persona_model === 'voice_persona' ? ' <span class="voice-tag">VOICE</span>' : ''}</p>
-        <p class="library-item-meta">${escapeHtml([formatDate(p.created_at), (p.description || '').slice(0, 80)].filter(Boolean).join(' · '))}</p>
-      </div>
+      <button type="button" class="persona-pick" data-persona="${escapeAttr(p.persona_id)}" aria-label="Select ${escapeAttr(p.name)}" aria-pressed="false">
+        <span class="library-item-info">
+          <span class="library-item-title">${escapeHtml(p.name)}${p.persona_model === 'voice_persona' ? ' <span class="voice-tag">VOICE</span>' : ''}</span>
+          <span class="library-item-meta">${escapeHtml([formatDate(p.created_at), (p.description || '').slice(0, 80)].filter(Boolean).join(' · '))}</span>
+        </span>
+        <span class="persona-action">Select</span>
+      </button>
       <button type="button" class="library-item-delete" data-id="${escapeAttr(p.id)}" aria-label="Delete ${escapeAttr(p.name)}">×</button>
     </div>
   `).join('');
@@ -1791,17 +1897,13 @@ function renderPersonas() {
     });
   });
 
-  // Click a persona row to auto-select it in the generate form.
-  els.personasList.querySelectorAll('.library-item').forEach(item => {
-    item.addEventListener('click', (e) => {
-      if (e.target.classList.contains('library-item-delete')) return;
-      const id = item.dataset.id;
-      const p = savedPersonas.find(x => x.id === id);
-      if (p && els.personaSelect) {
-        els.personaSelect.value = p.persona_id;
-        updatePersonaModeNote();
-        setStatus(els.generateStatus, `Persona "${p.name}" selected for next generation.`, 'success');
-      }
+  els.personasList.querySelectorAll('.persona-pick').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!els.personasList.contains(btn)) return;
+      els.personaSelect.value = els.personaSelect.value === btn.dataset.persona ? '' : btn.dataset.persona;
+      updatePersonaModeNote();
+      // A longer selection label can move the focused button behind a sticky bar.
+      if (document.activeElement === btn && btn.matches(':focus-visible')) btn.scrollIntoView({ block: 'nearest' });
     });
   });
 }
@@ -1872,6 +1974,10 @@ async function handleSavePersona() {
   els.personaFormCancel.disabled = true;
   setStatus(els.personaFormStatus, `Minting persona "${name}"...`, '');
 
+  const profile = getProfile();
+  const revision = personaProfileRevision;
+  const previous = els.personaSelect.value;
+  const current = () => getProfile() === profile && personaProfileRevision === revision;
   try {
     const res = await fetch(`${API}/create-persona`, {
       method: 'POST',
@@ -1889,11 +1995,11 @@ async function handleSavePersona() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Persona creation failed');
 
-    await refreshPersonas();
-    if (els.personaSelect && data.persona?.persona_id) {
-      els.personaSelect.value = data.persona.persona_id;
-    }
-    setStatus(els.generateStatus, `Persona "${name}" saved. Selected for next generation.`, 'success');
+    if (!current()) return;
+    const selected = await selectSavedPersona(profile, data.persona?.persona_id, previous);
+    if (!current()) return;
+    const tip = selected ? 'Selected for next generation.' : 'Check your selection in Create.';
+    setStatus(els.generateStatus, `Persona "${name}" saved. ${tip}`, 'success');
     els.savePersonaBtn.textContent = 'Persona saved';
     // Reset + close the form.
     if (els.personaName) els.personaName.value = '';
@@ -1902,6 +2008,7 @@ async function handleSavePersona() {
     if (els.personaEnd) els.personaEnd.value = 30;
     closePersonaForm();
   } catch (e) {
+    if (!current()) return;
     setStatus(els.personaFormStatus, `Suno error: ${e.message}. Try a different ${span}s window where the vocal is clearer.`, 'error');
   } finally {
     els.personaFormSave.disabled = false;
@@ -1926,6 +2033,10 @@ async function handleRegisterVoice() {
   els.voiceRegisterBtn.disabled = true;
   setStatus(els.voiceRegisterStatus, 'Saving...', '');
 
+  const profile = getProfile();
+  const revision = personaProfileRevision;
+  const previous = els.personaSelect.value;
+  const current = () => getProfile() === profile && personaProfileRevision === revision;
   try {
     const res = await fetch(`${API}/create-persona`, {
       method: 'POST',
@@ -1935,15 +2046,14 @@ async function handleRegisterVoice() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Register failed');
 
-    await refreshPersonas();
-    if (els.personaSelect) {
-      els.personaSelect.value = voiceId;
-      updatePersonaModeNote();
-    }
+    if (!current()) return;
+    const selected = await selectSavedPersona(profile, voiceId, previous);
+    if (!current()) return;
     els.voiceIdInput.value = '';
     els.voiceNameInput.value = '';
-    setStatus(els.voiceRegisterStatus, `Voice "${name}" saved and selected.`, 'success');
+    setStatus(els.voiceRegisterStatus, `Voice "${name}" saved. ${selected ? 'Selected for next generation.' : 'Check your selection in Create.'}`, 'success');
   } catch (e) {
+    if (!current()) return;
     setStatus(els.voiceRegisterStatus, `Error: ${e.message}`, 'error');
   } finally {
     els.voiceRegisterBtn.disabled = false;

@@ -213,6 +213,12 @@ audio { display: block; width: 100%; height: 40px; }
 .window-row input[type="number"] { width: 84px; flex: none; }
 
 /* ---------- track rows (library, personas) ---------- */
+.list-retry { margin-top: var(--jl-space-2); }
+.list-retry[aria-disabled="true"] { cursor: progress; opacity: .7; }
+.build-stamp {
+  text-align: center; font-size: var(--jl-text-label); color: var(--jl-muted);
+  padding-bottom: calc(var(--jl-bottom-bar, 0px) + var(--jl-safe-bottom) + var(--jl-space-5));
+}
 .library-list { display: flex; flex-direction: column; }
 .library-item {
   display: flex; align-items: center; gap: var(--jl-space-3);
@@ -251,7 +257,16 @@ audio { display: block; width: 100%; height: 40px; }
 .library-item[aria-current="true"] :is(.duet-badge, .play-count-badge, .voice-tag) { background: var(--jl-panel); }
 .empty-hint { padding: var(--jl-space-5) 0; color: var(--jl-muted); }
 
-.personas .library-item { min-height: 64px; }
+.personas .library-item { min-height: 64px; cursor: default; }
+.persona-pick {
+  display: flex; flex: 1 1 auto; align-items: center; gap: var(--jl-space-2);
+  min-width: 0; min-height: 48px; padding: var(--jl-space-2); border: 0;
+  border-radius: var(--jl-radius-control); background: transparent;
+  font: inherit; text-align: left; color: inherit; cursor: pointer;
+}
+.persona-pick :is(.library-item-title, .library-item-meta) { display: block; }
+.persona-pick:hover, .persona-pick[aria-pressed="true"] { background: var(--jl-raised); }
+.persona-action { flex: none; font-size: var(--jl-text-compact); font-weight: 600; color: var(--jl-accent); }
 .register-title { margin-top: var(--jl-space-6); }
 .register-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0 var(--jl-space-3); align-items: end; }
 .register-row > .jl-btn { margin-bottom: var(--jl-space-4); min-height: 44px; }
@@ -290,3 +305,9 @@ audio { display: block; width: 100%; height: 40px; }
 }
 @media (max-width: 767.98px) { .field > .len-check { min-height: 48px; margin-bottom: 0; } }
 @media (max-width: 767.98px) { input[type="range"] { min-height: 48px; } }
+
+/* Keep keyboard focus inside the scrollable area between sticky bars. */
+.layout :is(.library-item button, .list-retry, .section-head h2) {
+  scroll-margin-top: calc(80px + var(--jl-safe-top));
+  scroll-margin-bottom: calc(var(--jl-bottom-bar) + var(--jl-safe-bottom) + 8px);
+}
